@@ -5,7 +5,7 @@
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden;font-family:system-ui,Segoe UI,Arial,sans-serif;background:#7ec8f5;touch-action:none}
-canvas{display:block;width:100vw;height:100vh}
+canvas{display:block;position:fixed;inset:0;width:100%;height:100%}
 .hud{position:fixed;top:8px;left:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;max-width:52vw}
 .pill{background:rgba(255,255,255,.88);border-radius:14px;padding:6px 10px;font-weight:700;color:#234;box-shadow:0 2px 6px rgba(0,0,0,.2);font-size:14px}
 .btn{border:0;border-radius:12px;padding:7px 11px;font-weight:800;cursor:pointer;background:#fff;color:#234;box-shadow:0 3px 0 #9ab;font-size:14px}
@@ -43,6 +43,9 @@ canvas{display:block;width:100vw;height:100vh}
 <div class="ov" id="ovL"><div class="card"><h2>Выбор уровня</h2><div class="lv" id="lvGrid"></div><button class="btn" onclick="UI.hide('ovL')">Закрыть</button></div></div>
 <div class="ov" id="ovM"><div class="card"><h2 id="mT"></h2><div id="mS" style="font-size:34px"></div><p id="mP"></p><div id="mB"></div></div></div>
 <script>
+const LS={get(k){try{return window.LS.get(k)}catch(e){return null}},set(k,v){try{window.LS.set(k,v)}catch(e){}}};
+if(!CanvasRenderingContext2D.prototype.roundRect){CanvasRenderingContext2D.prototype.roundRect=function(x,y,w,h,r){r=Math.min(typeof r==='number'?r:(r&&r[0])||0,Math.abs(w)/2,Math.abs(h)/2);this.moveTo(x+r,y);this.arcTo(x+w,y,x+w,y+h,r);this.arcTo(x+w,y+h,x,y+h,r);this.arcTo(x,y+h,x,y,r);this.arcTo(x,y,x+w,y,r);this.closePath();return this;};}
+
 'use strict';
 /* ===== Парсер функций ===== */
 const MathParser=(()=>{
@@ -93,20 +96,20 @@ const LEVELS=[
  {n:'Цитадель босса',b:[b(8.5,0,0.4,2,'steel'),b(10,0,0.5,3,'stone'),b(15,0,0.5,3,'stone'),b(10,3,5.5,0.4,'stone'),b(11,0,0.8,0.8,'tnt'),b(13.8,0,0.8,0.8,'tnt'),b(10.8,3.4,0.4,2,'wood'),b(14.3,3.4,0.4,2,'wood'),b(10.6,5.4,4.3,0.3,'steel'),b(12.2,3.4,1,0.6,'glass')],e:[en(12.7,0.6,0.6,true),en(11.4,1.2),en(14.2,1.2),en(13.4,3.8),en(11.7,3.8)]}
 ];
 /* ===== Звук ===== */
-const Sound=(()=>{let ac=null,muted=localStorage.getItem('mc_mute')==='1';
+const Sound=(()=>{let ac=null,muted=LS.get('mc_mute')==='1';
   function tone(f,d,type,vol,slide){if(muted)return;try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;
     o.type=type||'sine';o.frequency.setValueAtTime(f,t);if(slide)o.frequency.exponentialRampToValueAtTime(slide,t+d);g.gain.setValueAtTime(vol||.2,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d);}catch(e){}}
   function noise(d,vol){if(muted)return;try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();const n=ac.sampleRate*d,buf=ac.createBuffer(1,n,ac.sampleRate),a=buf.getChannelData(0);for(let i=0;i<n;i++)a[i]=(Math.random()*2-1)*Math.pow(1-i/n,2);
     const s=ac.createBufferSource(),g=ac.createGain();g.gain.value=vol||.4;s.buffer=buf;s.connect(g).connect(ac.destination);s.start();}catch(e){}}
   return{fire:()=>{noise(.25,.35);tone(180,.3,'square',.15,60)},boom:()=>{noise(.6,.5);tone(90,.5,'sawtooth',.2,30)},hit:()=>tone(500,.1,'triangle',.15,200),
     pig:()=>tone(900,.25,'square',.12,300),win:()=>[523,659,784,1046].forEach((f,i)=>setTimeout(()=>tone(f,.25,'triangle',.2),i*130)),lose:()=>[400,300,200].forEach((f,i)=>setTimeout(()=>tone(f,.3,'sawtooth',.15),i*180)),
-    toggle(){muted=!muted;localStorage.setItem('mc_mute',muted?'1':'0');return muted},get muted(){return muted}};})();
+    toggle(){muted=!muted;LS.set('mc_mute',muted?'1':'0');return muted},get muted(){return muted}};})();
 /* ===== Состояние игры ===== */
 const cv=document.getElementById('c'),ctx=cv.getContext('2d');
 const XMAX=16,YMIN=-2,YMAX=10,HP={wood:1,glass:1,stone:2,tnt:1,steel:Infinity};
 let W,H,sc,ox,oy,dpr;
 const G={lvl:0,shots:0,blocks:[],enemies:[],parts:[],trails:[],proj:null,shake:0,cannon:{y:1,ang:0,rec:0},f:null,state:'aim',clouds:[],total:1,t:0};
-const save=JSON.parse(localStorage.getItem('mc_stars')||'{}');
+let save={};try{save=JSON.parse(LS.get('mc_stars')||'{}')||{}}catch(e){save={}}
 const X=x=>ox+x*sc, Y=y=>oy-(y-YMIN)*sc;
 function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);
   sc=Math.min((W-50)/(XMAX+.6),(H-40)/(YMAX-YMIN+.5));ox=34;oy=H-14;}
@@ -150,7 +153,7 @@ function stepProj(dt){const P=G.proj;let rem=9*dt;
     for(const e of G.enemies)if(!e.dead&&Math.hypot(e.x-P.x,e.y-y)<e.r+.05){explode(P.x,y,1.3,1);return endShot(true)}}}
 function endShot(){G.trails.push(G.proj.pts);G.proj=null;G.state='settle';setTimeout(check,1600);}
 function check(){if(G.state!=='settle')return;UI.update();
-  if(!alive()){G.state='end';const st=G.shots<=3?3:G.shots===4?2:1;save[G.lvl]=Math.max(save[G.lvl]||0,st);localStorage.setItem('mc_stars',JSON.stringify(save));Sound.win();UI.result(true,st);}
+  if(!alive()){G.state='end';const st=G.shots<=3?3:G.shots===4?2:1;save[G.lvl]=Math.max(save[G.lvl]||0,st);LS.set('mc_stars',JSON.stringify(save));Sound.win();UI.result(true,st);}
   else if(G.shots>=5){G.state='end';Sound.lose();UI.result(false,0);}else G.state='aim';}
 /* ===== Отрисовка ===== */
 function drawBg(dt){const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#4fb3f6');g.addColorStop(1,'#c9ecff');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
@@ -216,4 +219,4 @@ function readout(cx,cy){const x=(cx-ox)/sc,y=YMIN+(oy-cy)/sc;$('xy').textContent
 cv.addEventListener('pointermove',e=>readout(e.clientX,e.clientY));cv.addEventListener('pointerdown',e=>readout(e.clientX,e.clientY));
 resize();if(W<600){$('panel').classList.add('min');$('bMin').textContent='+';}
 loadLevel(0);requestAnimationFrame(loop);
-<\/script></body></html>
+</script></body></html>
